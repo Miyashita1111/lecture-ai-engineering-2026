@@ -89,3 +89,15 @@ def test_config_mistakes_are_reported_in_words(tmp_path, text, expected):
     path.write_text(text, encoding="utf-8")
     with pytest.raises(ConfigError, match=expected):
         read_config(path)
+
+
+def test_homework_tools_are_exposed_and_out_of_range_message_reaches_model(tmp_path):
+    """第6回 宿題: get_lecture_summary と make_quiz が公開され、範囲外のメッセージが結果として戻る。"""
+    model = TestModel(call_tools=["glossary_make_quiz"], custom_output_text="ok")
+    agent = build_mcp_agent(_glossary_only_config(tmp_path))
+    result = agent.run_sync("第99回のクイズを作って", model=model)
+
+    offered = {t.name for t in model.last_model_request_parameters.function_tools}
+    assert {"glossary_get_lecture_summary", "glossary_make_quiz"} <= offered
+    returns = _parts(result, ToolReturnPart)
+    assert returns and returns[0].tool_name == "glossary_make_quiz"

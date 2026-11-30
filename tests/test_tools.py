@@ -46,3 +46,22 @@ def test_default_question_of_lecture1_is_answerable_from_glossary():
     assert "3レベル" in DEFAULT_QUESTION
     hits = json.loads(tools.search_glossary("3レベル"))
     assert hits[0]["term"] == "宿題の3レベル"
+
+
+# 第6回 宿題（実装）: make_quiz と、引数が範囲外のときのメッセージ
+def test_make_quiz_returns_question_and_answer():
+    quiz = json.loads(tools.make_quiz(2, num_questions=3))
+    assert quiz["lecture"] == 2
+    assert len(quiz["quiz"]) == 3
+    assert all(q["question"] and q["answer"] for q in quiz["quiz"])
+
+
+def test_make_quiz_out_of_range_lecture_explains_available_lectures():
+    message = tools.make_quiz(99)
+    assert message.startswith("[範囲外]")
+    assert "第99回" in message and "第1回" in message  # 何がだめで、どれなら作れるかが分かる
+
+
+def test_make_quiz_rejects_non_positive_lecture_and_too_many_questions():
+    assert tools.make_quiz(0).startswith("[範囲外]")
+    assert "1〜5" in tools.make_quiz(1, num_questions=10)

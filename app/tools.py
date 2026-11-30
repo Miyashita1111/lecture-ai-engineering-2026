@@ -5,6 +5,7 @@
 """
 
 import json
+import random
 from functools import cache
 from pathlib import Path
 
@@ -79,6 +80,53 @@ def get_lecture_summary(lecture: int) -> str:
         available = sorted(p.stem for p in (DATA_DIR / "lectures").glob("*.md"))
         return f"第{lecture}回の要点はまだありません。用意されている回: {', '.join(available)}"
     return path.read_text(encoding="utf-8")
+
+
+QUIZ_MAX_QUESTIONS = 5
+
+
+def make_quiz(lecture: int, num_questions: int = 1) -> str:
+    """指定した回（1始まりの整数）の用語集から用語を選び、確認問題と答えを返す。
+
+    「第2回の確認問題を出して」「復習のクイズを3問ほしい」のように、理解度を確かめる問題を
+    求められたときに使う。num_questions は問題の数（1〜5、既定は1）。
+    用語の意味を説明するだけなら search_glossary を使う。
+    """
+    glossary = load_glossary()
+    available = sorted({e["lecture"] for e in glossary})
+    available_text = "、".join(f"第{n}回" for n in available)
+
+    # 範囲外の引数は例外にせず、「何が・なぜだめで・どう直せばよいか」を文章で返す。
+    # モデルはこの文章を読んで、利用者に伝えるか、引数を直して呼び直すかを決める。
+    if lecture < 1:
+        return (
+            f"[範囲外] lecture={lecture} は回の番号として使えません。回は 1 以上の整数で指定します。"
+            f"確認問題を作れる回: {available_text}。"
+        )
+    candidates = [e for e in glossary if e["lecture"] == lecture]
+    if not candidates:
+        return (
+            f"[範囲外] 第{lecture}回の用語は用語集にないため、確認問題を作れません。"
+            f"確認問題を作れる回: {available_text}。"
+            "利用者には、この中から回を選び直してもらうよう伝えてください（存在しない回の問題を推測で作らないこと）。"
+        )
+    if not 1 <= num_questions <= QUIZ_MAX_QUESTIONS:
+        return (
+            f"[範囲外] num_questions={num_questions} は指定できません。"
+            f"問題の数は 1〜{QUIZ_MAX_QUESTIONS} で指定します（第{lecture}回の用語は {len(candidates)} 語）。"
+        )
+
+    picked = random.sample(candidates, min(num_questions, len(candidates)))
+    return json.dumps(
+        {
+            "lecture": lecture,
+            "quiz": [
+                {"question": f"「{e['term']}」とはどのような意味ですか？", "answer": e["definition"]}
+                for e in picked
+            ],
+        },
+        ensure_ascii=False,
+    )
 
 
 def search_materials(query: str) -> str:
