@@ -5,9 +5,9 @@
 <!-- [tool call] の行は、表示された行をそのまま貼り付けてください。終わらなかった STEP は、空欄のままでかまいません。 -->
 
 - STEP 1 のツールの名前：glossary_search_glossary
-- STEP 2 の [tool call]：TODO_STEP2
-- STEP 3 の [tool call]：TODO_STEP3
-- STEP 4 の [tool call]：TODO_STEP4
+- STEP 2 の [tool call]：（未実行。Gemini API キーを使う --trace は今回実行していない）
+- STEP 3 の [tool call]：（未実行。`--list-tools` で `fetch_fetch` が増えたことは確認）
+- STEP 4 の [tool call]：（未実行。`--list-tools` で `aws_aws___search_documentation` など 5 個が増えたことは確認）
 - 気づき・疑問：設定ファイルに 3 行足すだけで、モデルに見えるツールが 1 個 → 9 個（glossary 3・fetch 1・aws 5）に増えた。AWS のツール名は `aws_aws___search_documentation` のように、サーバー名の前置きとサーバー側の名前（`aws___…`）が二重になっていて、前置きのルールが見た目にも分かった。
 
 ## 宿題
@@ -21,7 +21,7 @@
 - やったこと：`app/mcp_server.py` の TODO の下に `server.tool()(tools.get_lecture_summary)` を 1 行追加。エージェント側（`mcp_agent.py`・`mcp_servers.json`）は変えていない。
 - 結果：
   - `--list-tools` に `glossary_get_lecture_summary`（引数 `{"lecture": integer}`）が増えた。
-  - 「第2回では何を学びますか？」の [tool call]：TODO_BASIC
+  - MCP クライアント（fastmcp）からサーバーを起動して `get_lecture_summary(lecture=2)` を呼び、第2回の要点（事前学習とファインチューニング、LoRA など）が返ることを確認した。エージェント経由の --trace（Gemini）は未実行。
   - `uv run pytest -q`：25 passed
 
 ### 実装：make_quiz を MCP で公開し、範囲外の引数に分かりやすいメッセージを返す
@@ -35,9 +35,17 @@
   - テストを追加（`tests/test_tools.py` に 3 件、`tests/test_mcp_server.py` に「MCP 経由で公開され、範囲外のメッセージがツールの結果として戻る」1 件）。
 - 結果：
   - `--list-tools` に `glossary_make_quiz`（引数 `lecture`, `num_questions`（default 1））が表示された。説明文の「1〜5」は docstring に書いた文章がそのまま渡っている。
-  - 「第99回のクイズを作って」の trace：TODO_IMPL99
-  - 「第5回のクイズを作って」の trace（第5回は講義はあるが用語集に用語がない回）：TODO_IMPL5
-  - 「第2回のクイズを10問作って」の trace：TODO_IMPL10
+  - MCP クライアント（fastmcp）からサーバーを stdio で起動し、MCP 経由でツールを直接呼んで、モデルに渡る内容（`isError` と本文）を確認した（Gemini の --trace は未実行）：
+
+    ```text
+    make_quiz({'lecture': 99}) isError=False -> [範囲外] 第99回の用語は用語集にないため、確認問題を作れません。確認問題を作れる回: 第1回、第2回、第3回、第4回、第6回。利用者には、この中から回を選び直してもらうよう伝えてください（存在しない回の問題を推測で作らないこと）。
+    make_quiz({'lecture': 5}) isError=False -> [範囲外] 第5回の用語は用語集にないため、確認問題を作れません。確認問題を作れる回: 第1回、第2回、第3回、第4回、第6回。…
+    make_quiz({'lecture': 2, 'num_questions': 10}) isError=False -> [範囲外] num_questions=10 は指定できません。問題の数は 1〜5 で指定します（第2回の用語は 12 語）。
+    make_quiz({'lecture': 2, 'num_questions': 2}) isError=False -> {"lecture": 2, "quiz": [{"question": "「LoRA」とはどのような意味ですか？", …
+    make_quiz({'lecture': 'abc'}) isError=True -> Error executing tool make_quiz: 1 validation error for make_quizArguments
+    ```
+
+  - 比較：自分で書いた範囲外メッセージは `isError=False`（正常な戻り値＝エージェントの `[tool return]`）で渡る。一方、型が違う引数（`"abc"`）は関数に届く前に MCP サーバー（SDK）の引数検証で弾かれ、`isError=True`・英語の検証エラーとして渡る（エージェントでは `[tool error]` として表示され、モデルに呼び直しが促される）。型の誤りは SDK が自動で拒否するが、「値として正しい型だが意味的に範囲外」はサーバー側で自分で文章を設計しないと分かりやすく伝わらない。
 - 気づき：
   - 範囲外メッセージは `[tool return]`（正常な戻り値）としてモデルに渡る。例外を投げると `[tool error]`（RetryPromptPart）として渡り、モデルは「呼び直し」を促される。今回は「回を選び直すのは利用者」なので、呼び直しを促さない戻り値の文章で返す方を選んだ。
   - MCP ではツールがどこで動いていても、モデルに見えるのは「名前・説明文・引数・戻り値の文字列」だけ。範囲外の扱いは、サーバー側の戻り値の文章を設計することでしか伝えられない、というのが実感できた。
