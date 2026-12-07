@@ -157,6 +157,14 @@
 - 2-2 ③ 切り替えの報告と、自分の判断：
 - 2-2 AI の誤り・ルールに反した動き、自分で行った 2-1 との違い：
 
+- 2-1 各段階の plan の最後の行（エイリアス化・カナリア・切り替え・切り戻し）：
+  - エイリアス化：Plan: 3 to add, 3 to change, 2 to destroy.（最初のバージョンは 1）
+  - カナリア：Plan: 0 to add, 2 to change, 0 to destroy.（バージョン 2 を作成し、routing_config で 0.1 を振り分け）
+  - 切り替え：Plan: 0 to add, 1 to change, 0 to destroy.（function_version "1" -> "2"、routing_config を削除）。30 回呼んで、すべて 2
+  - 切り戻し：Plan: 0 to add, 1 to change, 0 to destroy.（function_version "2" -> "1"）。10 回呼んで、すべて 1
+- 2-1 切り戻しにかかった時間：plan と apply で 29.5 秒（time の real）。そのうち、エイリアスの書き換え自体は 1 秒で、残りは Terraform がすべてのリソースの状態を読み直す時間だった。古いバージョン 1 が残っているので、作り直さずにエイリアスの向き先を変えるだけで戻せた。`terraform.tfvars` の `model_id` は nova-micro のままだが、バージョンに設定が固定されているので、利用者には v1（nova-lite）が届く。
+- 2-1 Terraform を通さずに切り戻したときの plan と、どちらにそろえたか：`aws lambda update-alias` でエイリアスを v2 に向けた（1.8 秒。Terraform を通した 29.5 秒より大幅に速い）。そのあとの `terraform plan` には、実物とコードのずれ `function_version = "2" -> "1"`（Plan: 0 to add, 1 to change, 0 to destroy.）が出た。コード（`stable_version = "1"`）のほうにそろえて apply し、`No changes.` を確認した。理由：CLI での変更は誰がなぜ行ったかが Git やレビューに残らないうえ、ずれたままにすると、次に別の目的で apply した人が意図せず上書きしてしまう。緊急時は CLI で素早く戻してもよいが、そのあと必ず、tfvars を実物に合わせるか、apply で実物をコードに戻して、どちらかにそろえる。正はレビューされたコードの側に置くべきだと考えた。
+
 ## 片付け
 
 - 片付けの状況：済 / 後で行う（予定の時期：　　）
