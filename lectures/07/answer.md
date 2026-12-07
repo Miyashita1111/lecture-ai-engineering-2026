@@ -145,25 +145,27 @@
 ### 発展2 の記録
 
 - 2-1 判断の基準（Green を出す前に決めたもの）：
-- 2-1 Green の変更：
+  - Green のエラー（ログの `Error:` 行）が 0 件
+  - Green の応答時間（コールドスタートを除いた Duration の平均）が Blue の 2 倍を超えない
+  - Green の回答が途中で切れていない（ログの `stopReason` が `max_tokens` でない）
+  - 3 つすべてを満たせば切り替え、1 つでも満たさなければ切り戻す
+  - Green の呼び出しが 3 件未満なら、もう 30 回呼んでから判断する
+- 2-1 Green の変更：`terraform.tfvars` の `model_id` を `us.amazon.nova-lite-v1:0` から `us.amazon.nova-micro-v1:0` に変えた（1 か所だけ）。Blue はバージョン 1（nova-lite）、Green はバージョン 2（nova-micro）。
 - 2-1 各段階の plan の最後の行（エイリアス化・カナリア・切り替え・切り戻し）：
-- 2-1 カナリアの結果（バージョンごとの回数、ログで見た違い）：
-- 2-1 切り替えたか、切り戻したか、その理由：
-- 2-1 切り戻しにかかった時間：
-- 2-1 Terraform を通さずに切り戻したときの plan と、どちらにそろえたか：
+  - エイリアス化：Plan: 3 to add, 3 to change, 2 to destroy.（エイリアス live の作成、API Gateway の呼び出し先の変更、許可とデプロイの置き換え、Lambda の publish = true。最初のバージョンは 1）
+  - カナリア：Plan: 0 to add, 2 to change, 0 to destroy.（Lambda の MODEL_ID の変更でバージョン 2 を作成し、エイリアスの routing_config で 0.1 を振り分け）
+  - 切り替え：Plan: 0 to add, 1 to change, 0 to destroy.（function_version "1" -> "2"、routing_config を削除）。30 回呼んで、すべて 2
+  - 切り戻し：Plan: 0 to add, 1 to change, 0 to destroy.（function_version "2" -> "1"）。10 回呼んで、すべて 1
+- 2-1 カナリアの結果（バージョンごとの回数、ログで見た違い）：canary_weight 0.1 で `live` を 30 回 × 2 セット呼んだ。1 セット目は v1 が 28 回・v2 が 2 回で、基準（Green 3 件未満なら追加）に従ってもう 30 回呼び、v1 が 27 回・v2 が 3 回。合計 v1 が 55 回・v2 が 5 回（約 8%）。ログでは、v1 は `Using model: us.amazon.nova-lite-v1:0`、v2 は `us.amazon.nova-micro-v1:0`。コールドスタートを除いた平均 Duration は v1 が 636.7 ms（54 件）、v2 が 383.7 ms（4 件）。Error はどちらも 0 件、stopReason はすべて end_turn（Hello への回答は約 32 トークン）。
+- 2-1 切り替えたか、切り戻したか、その理由：基準の 3 つ（エラー 0 件、応答時間が Blue の 2 倍以下、max_tokens で切れない）をすべて満たしたので、v2 に切り替えた。その後、手順どおり切り戻しも行い、最終的に v1 に戻した。ただし、カナリアの質問が「Hello」だけで回答が短く、実装で見た Micro の弱点（長い回答で max_tokens に達して切れる）は、この確かめ方では表に出なかった。カナリアで送る入力が実際の利用を代表していないと、問題を見逃す。
+- 2-1 切り戻しにかかった時間：plan と apply で 29.5 秒（time の real）。そのうち、エイリアスの書き換え自体は 1 秒で、残りは Terraform がすべてのリソースの状態を読み直す時間だった。古いバージョン 1 が残っているので、作り直さずにエイリアスの向き先を変えるだけで戻せた。`terraform.tfvars` の `model_id` は nova-micro のままだが、バージョンに設定が固定されているので、利用者には v1（nova-lite）が届く。
+- 2-1 Terraform を通さずに切り戻したときの plan と、どちらにそろえたか：`aws lambda update-alias` でエイリアスを v2 に向けた（1.8 秒。Terraform を通した 29.5 秒より大幅に速い）。そのあとの `terraform plan` には、実物とコードのずれ `function_version = "2" -> "1"`（Plan: 0 to add, 1 to change, 0 to destroy.）が出た。コード（`stable_version = "1"`）のほうにそろえて apply し、`No changes.` を確認した。理由：CLI での変更は誰がなぜ行ったかが Git やレビューに残らないうえ、ずれたままにすると、次に別の目的で apply した人が意図せず上書きしてしまう。緊急時は CLI で素早く戻してもよいが、そのあと必ずどちらかにそろえる。正はレビューされたコードの側に置くべきだと考えた。
 - 2-2 使った AI と、指示（貼り付け）：
 - 2-2 ① デプロイの報告と、自分の判断：
 - 2-2 ② カナリアの状況の報告と、自分の判断：
 - 2-2 ③ 切り替えの報告と、自分の判断：
 - 2-2 AI の誤り・ルールに反した動き、自分で行った 2-1 との違い：
 
-- 2-1 各段階の plan の最後の行（エイリアス化・カナリア・切り替え・切り戻し）：
-  - エイリアス化：Plan: 3 to add, 3 to change, 2 to destroy.（最初のバージョンは 1）
-  - カナリア：Plan: 0 to add, 2 to change, 0 to destroy.（バージョン 2 を作成し、routing_config で 0.1 を振り分け）
-  - 切り替え：Plan: 0 to add, 1 to change, 0 to destroy.（function_version "1" -> "2"、routing_config を削除）。30 回呼んで、すべて 2
-  - 切り戻し：Plan: 0 to add, 1 to change, 0 to destroy.（function_version "2" -> "1"）。10 回呼んで、すべて 1
-- 2-1 切り戻しにかかった時間：plan と apply で 29.5 秒（time の real）。そのうち、エイリアスの書き換え自体は 1 秒で、残りは Terraform がすべてのリソースの状態を読み直す時間だった。古いバージョン 1 が残っているので、作り直さずにエイリアスの向き先を変えるだけで戻せた。`terraform.tfvars` の `model_id` は nova-micro のままだが、バージョンに設定が固定されているので、利用者には v1（nova-lite）が届く。
-- 2-1 Terraform を通さずに切り戻したときの plan と、どちらにそろえたか：`aws lambda update-alias` でエイリアスを v2 に向けた（1.8 秒。Terraform を通した 29.5 秒より大幅に速い）。そのあとの `terraform plan` には、実物とコードのずれ `function_version = "2" -> "1"`（Plan: 0 to add, 1 to change, 0 to destroy.）が出た。コード（`stable_version = "1"`）のほうにそろえて apply し、`No changes.` を確認した。理由：CLI での変更は誰がなぜ行ったかが Git やレビューに残らないうえ、ずれたままにすると、次に別の目的で apply した人が意図せず上書きしてしまう。緊急時は CLI で素早く戻してもよいが、そのあと必ず、tfvars を実物に合わせるか、apply で実物をコードに戻して、どちらかにそろえる。正はレビューされたコードの側に置くべきだと考えた。
 
 ## 片付け
 
