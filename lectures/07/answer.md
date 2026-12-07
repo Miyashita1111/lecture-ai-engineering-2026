@@ -6,7 +6,6 @@
 - STEP 3 の plan のうち、`aws_lambda_function.chat` のブロック（`# aws_lambda_function.chat will be created` の行から、対応する `}` まで）：
 
 ```text
-ここに Lambda のブロックを貼る（手順3）
 # aws_lambda_function.chat will be created
   + resource "aws_lambda_function" "chat" {
       + architectures                  = (known after apply)
@@ -75,7 +74,7 @@
 
 ## 宿題
 
-- どこまで進んだか：基礎 / 実装 / 発展1
+- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2（2-1・2-2 とも完了）
 - やったこと：演習の STEP 1〜6 を行い、ログ・公開範囲・構成を確認して月額を試算した。
 - 基礎の記録：
   - 動作：2026-12-07 02:50 UTC に「ドラえもん」と1回質問。ログの `Using model: us.amazon.nova-lite-v1:0`（自分のアカウントの Bedrock。共有ロールへの切り替えは無し）。`usage` は inputTokens=5・outputTokens=368、`stopReason` は end_turn。REPORT は Duration 4439.80 ms（Init Duration 344.24 ms のコールドスタートあり）、Max Memory Used 90 MB / 128 MB。
@@ -201,6 +200,6 @@
   - 2-1 との違い：2-1 では自分で手順を 1 つずつ実行し、カナリアは「Hello」だけで判断して「切り替え」にした。2-2 では AI が集計・表づくり・判断の提案まで行い、人は各段階の報告に加えて、plan とログの実物を確かめることに集中できた。AI は plan を作業用フォルダに保存し、上書きを防ぐなど、2-1 の自分より慎重な手順を取った面もあった。一方で、AI は自分と同じ AWS の権限で動くので、実行確認のたびにコマンドを読む必要があり、確かめる手間はなくならなかった。
 ## 片付け
 
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
-- `terraform destroy` の最後の行：
-- state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
+- 片付けの状況：済（2026-12-07）
+- `terraform destroy` の最後の行：Destroy complete! Resources: 37 destroyed.（36 件＋発展2のエイリアス 1 件。Gemini のシークレット simplechat/gemini-api-key も aws secretsmanager delete-secret で削除し、Lambda・S3・CloudFront・Secrets Manager に残っていないことを確認した）
+- state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：バケット simplechat-tfstate-<ACCOUNT_ID>-us-east-1 を削除しました。
