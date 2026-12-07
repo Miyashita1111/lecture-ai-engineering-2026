@@ -75,7 +75,7 @@
 
 ## 宿題
 
-- どこまで進んだか：基礎
+- どこまで進んだか：基礎 / 実装 / 発展1
 - やったこと：演習の STEP 1〜6 を行い、ログ・公開範囲・構成を確認して月額を試算した。
 - 基礎の記録：
   - 動作：2026-12-07 02:50 UTC に「ドラえもん」と1回質問。ログの `Using model: us.amazon.nova-lite-v1:0`（自分のアカウントの Bedrock。共有ロールへの切り替えは無し）。`usage` は inputTokens=5・outputTokens=368、`stopReason` は end_turn。REPORT は Duration 4439.80 ms（Init Duration 344.24 ms のコールドスタートあり）、Max Memory Used 90 MB / 128 MB。
@@ -119,14 +119,29 @@
   - 月額試算（基礎と同じ前提で 20,000 回／月）：Nova Micro の単価（入力 $0.035・出力 $0.14／100 万トークン）で 20,000 ×（5 × 0.035 ＋ 512 × 0.14）÷ 1,000,000 ≒ $1.44／月。単価は Lite の約 6 割だが、出力が長くなったので、月額は Lite（$1.77）の約 8 割にとどまった。
 - 戻し方と、戻した結果：`terraform.tfvars` の `model_id` を `us.amazon.nova-lite-v1:0` に手で書き直した（tfvars は Git の管理外なので `git restore` では戻らない）。plan は `Plan: 0 to add, 1 to change, 0 to destroy.`（`MODEL_ID` が `nova-micro -> nova-lite`）で、apply した。その後の plan は `No changes.`。同じ質問を送り、ログで `Using model: us.amazon.nova-lite-v1:0`、outputTokens 285、stopReason end_turn、Duration 4489.42 ms を確認した（1回目の Lite は 368 トークンで、同じモデルでも長さが変わった）。
 ### 発展1 の記録
-
-- 接続先と、使ったモデル：
+- 接続先と、使ったモデル：Gemini API（Google）、`gemini-3.5-flash-lite`。`terraform.tfvars` の `model_id` で渡し、Lambda の環境変数 `MODEL_ID` から URL に入れる。
 - API の仕様（認証・リクエストとレスポンスの形）：
-- API キーの渡し方：
-- 観測した失敗と、その原因・修正の根拠：
+  - 呼び出し先：`POST https://generativelanguage.googleapis.com/v1beta/models/<モデル>:generateContent`（Python 標準の `urllib.request` で呼ぶ。追加パッケージなし）
+  - 認証：ヘッダー `x-goog-api-key`（Bedrock は Lambda の実行ロール＝IAM）
+  - リクエスト：`{"contents": [{"role": "user" | "model", "parts": [{"text": ...}]}], "generationConfig": {"maxOutputTokens", "temperature", "topP"}}`。画面とやりとりする会話の履歴は `assistant` のままにし、Gemini に送るときだけ `model` に変換した。
+  - レスポンス：回答は `candidates[0].content.parts[*].text`、終わり方は `finishReason`、トークン数は `usageMetadata`。thinking モデルのため、parts に `thoughtSignature`（長い文字列）が付くので、ログからは外した。
+  - タイムアウト：API Gateway の上限 29 秒より短い 25 秒にした。
+- API キーの渡し方：Codespaces secret の `GEMINI_API_KEY` を、AWS CLI で Secrets Manager（`simplechat/gemini-api-key`）に保存した（Terraform を通さないので、キーが state に平文で残らない）。Terraform では `data "aws_secretsmanager_secret"` で ARN だけを読み、Lambda の実行ロールに、このシークレットだけを対象にした `secretsmanager:GetSecretValue` を付け、環境変数 `GEMINI_SECRET_ARN` で ARN を渡した。Lambda はキーを初回だけ読み、グローバル変数に入れて使い回す。plan は `Plan: 1 to add, 1 to change, 0 to destroy.`（`aws_iam_role_policy.chat_lambda_gemini_secret` の追加と、`aws_lambda_function.chat` の `source_code_hash`・環境変数の更新）。
+- 観測した失敗と、その原因・修正の根拠：デプロイ後は 1 回で動いたので、Bedrock の形式のまま送った場合を curl で試して観測した。
+  | 試したこと | 結果 | 原因・対応 |
+  |---|---|---|
+  | モデル ID を Bedrock のまま（`us.amazon.nova-lite-v1:0`）にする | 404 NOT_FOUND（`models/us.amazon.nova-lite-v1:0 is not found for API version v1beta`） | モデル名は接続先ごとに違う。`model_id` を `gemini-3.5-flash-lite` にした |
+  | API キーのヘッダーを付けない | 403 | 認証の失敗。Lambda では Secrets Manager からキーを読んでヘッダーに付けた。Bedrock の 401 とは違い、Gemini は 403 を返した |
+  | 履歴の役割を `assistant` のまま送る | 200（予想に反して成功） | 400 になると予想したが、現在の API は受け付けた。ただし仕様上の役割は `user`・`model` なので、仕様どおり `model` に変換している |
+  - 同じ「ドラえもん」に対し、Gemini はドラえもんになりきって短く答え、Bedrock（Nova）は百科事典的な説明をした。同じ入力でも、モデルによって解釈が大きく違う。
 - 動作の結果（Lambda のログなど）：
-- 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：
-
+  ```text
+  2026-12-07T03:45:48.892000+00:00 ... Using model: gemini-3.5-flash-lite
+  2026-12-07T03:45:50.375000+00:00 ... Gemini response: {"candidates": [{"content": {"parts": [{"text": "はい！ぼく、ドラえもん！\n何か用かな？もしかして、ひみつ道具がほしいの？\n\n（ポケットをごそごそ……）\n\nさあ、何を出そうか？"}], "role": "model"}, "finishReason": "STOP", "index": 0}], "usageMetadata": {"promptTokenCount": 4, "candidatesTokenCount": 44, "totalTokenCount": 48, ...}, "modelVersion": "gemini-3.5-flash-lite"}
+  2026-12-07T03:45:50.393000+00:00 ... REPORT ... Duration: 3399.99 ms Billed Duration: 3761 ms Memory Size: 128 MB Max Memory Used: 92 MB Init Duration: 360.56 ms
+  ```
+  - 画面の下の「Powered by Amazon Bedrock」は、Gemini に切り替えたあとも表示されたままだった。バックエンドの接続先を変えても、画面は知らないまま利用者に誤った情報を見せることになる。
+- 元に戻した結果：`git restore simplechat/lambda/index.py simplechat/terraform/lambda.tf` でコードを戻し、`terraform.tfvars` の `model_id` を手で `us.amazon.nova-lite-v1:0` に戻した。plan は `Plan: 0 to add, 1 to change, 1 to destroy.`（Secrets Manager の権限の削除と、Lambda の更新）。apply 後、ログの `Using model: us.amazon.nova-lite-v1:0` を確認した。シークレット本体は残っているので、片付けのときに削除する。
 ### 発展2 の記録
 
 - 2-1 判断の基準（Green を出す前に決めたもの）：
