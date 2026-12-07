@@ -117,8 +117,7 @@
   - Nova Micro の回答は事実の誤りが多かった（実在しない「大山昇太」が登場、のび太を小学一年生としている、誕生日を4月15日としている）。Nova Lite も連載誌を誤っていたが、誤りの数は Micro のほうが多かった。
   - 応答時間はほぼ同じ（出力が長くなった分、Micro のほうがやや長い）。
   - 月額試算（基礎と同じ前提で 20,000 回／月）：Nova Micro の単価（入力 $0.035・出力 $0.14／100 万トークン）で 20,000 ×（5 × 0.035 ＋ 512 × 0.14）÷ 1,000,000 ≒ $1.44／月。単価は Lite の約 6 割だが、出力が長くなったので、月額は Lite（$1.77）の約 8 割にとどまった。
-- 戻し方と、戻した結果：`terraform.tfvars` の `model_id` を `us.amazon.nova-lite-v1:0` に手で書き直した（tfvars は Git の管理外なので `git restore` では戻らない）。plan は `Plan: 0 to add, 1 to change, 0 to destroy.`（`MODEL_ID` が `nova-micro -> nova-lite`）で、apply 後に同じ質問を送り、ログの `Using model: us.amazon.nova-lite-v1:0` を確認した。
-
+- 戻し方と、戻した結果：`terraform.tfvars` の `model_id` を `us.amazon.nova-lite-v1:0` に手で書き直した（tfvars は Git の管理外なので `git restore` では戻らない）。plan は `Plan: 0 to add, 1 to change, 0 to destroy.`（`MODEL_ID` が `nova-micro -> nova-lite`）で、apply した。その後の plan は `No changes.`。同じ質問を送り、ログで `Using model: us.amazon.nova-lite-v1:0`、outputTokens 285、stopReason end_turn、Duration 4489.42 ms を確認した（1回目の Lite は 368 トークンで、同じモデルでも長さが変わった）。
 ### 発展1 の記録
 
 - 接続先と、使ったモデル：
